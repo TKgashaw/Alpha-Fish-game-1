@@ -1,0 +1,226 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Phase 3: Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'tekletsadikgashaw123455@gmail.com';
+    }
+
+    // Pillar 2: Standalone Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'preferredLang',
+          'highestWin',
+          'totalBigCatches',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'preferredLang',
+          'highestWin',
+          'totalBigCatches',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.preferredLang is string
+        && data.preferredLang.size() == 2
+        && data.preferredLang in ['en', 'am']
+        && data.highestWin is number
+        && data.highestWin >= 0
+        && data.highestWin <= 10000000
+        && data.totalBigCatches is number
+        && data.totalBigCatches >= 0
+        && data.totalBigCatches <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCatchRecord(data) {
+      return data.keys().hasAll(['uid', 'speciesId', 'multiplier', 'payout', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'speciesId', 'multiplier', 'payout', 'createdAt'])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.speciesId is string
+        && data.speciesId.size() >= 2
+        && data.speciesId.size() <= 40
+        && data.speciesId.matches('^[a-z_]+$')
+        && data.multiplier is number
+        && data.multiplier >= 20
+        && data.multiplier <= 1000
+        && data.payout is number
+        && data.payout >= 10
+        && data.payout <= 5000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'bestPayout',
+          'bestMultiplier',
+          'totalBigCatches',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'bestPayout',
+          'bestMultiplier',
+          'totalBigCatches',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 40
+        && data.bestPayout is number
+        && data.bestPayout >= 0
+        && data.bestPayout <= 10000000
+        && data.bestMultiplier is number
+        && data.bestMultiplier >= 0
+        && data.bestMultiplier <= 1000
+        && data.totalBigCatches is number
+        && data.totalBigCatches >= 0
+        && data.totalBigCatches <= 1000000
+        && data.updatedAt is timestamp;
+    }
+
+    // Collection: /users/{userId} (PII Isolated to Owner or Verified Admin)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().email == existing().email
+            && (
+              incoming().diff(existing()).affectedKeys().hasOnly(['preferredLang', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLang', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['highestWin', 'totalBigCatches', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Subcollection: /users/{userId}/catches/{catchId} (Master Gate + Immortality)
+      match /catches/{catchId} {
+        allow get: if isValidId(userId)
+          && isValidId(catchId)
+          && (isOwner(userId) || isAdmin())
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow list: if isValidId(userId)
+          && (isOwner(userId) || isAdmin())
+          && resource.data.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow create: if isValidId(userId)
+          && isValidId(catchId)
+          && isOwner(userId)
+          && isValidCatchRecord(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(catchId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Collection: /leaderboard/{userId} (Non-PII Trophy Leaderboard)
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && resource.data.uid is string;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId));
+
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isValidLeaderboardEntry(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            isOwner(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'bestPayout',
+              'bestMultiplier',
+              'totalBigCatches',
+              'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+  }
+}

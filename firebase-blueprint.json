@@ -1,0 +1,159 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private authenticated player profile, language preference, and lifetime catch summary.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Player display name."
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160,
+          "description": "Private account email address."
+        },
+        "preferredLang": {
+          "type": "string",
+          "enum": ["en", "am"],
+          "minLength": 2,
+          "maxLength": 2,
+          "description": "Preferred UI language code (en or am)."
+        },
+        "highestWin": {
+          "type": "number",
+          "description": "Highest single fish payout recorded in Birr (ETB)."
+        },
+        "totalBigCatches": {
+          "type": "number",
+          "description": "Total big fish trophy captures (>=20x)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "preferredLang",
+        "highestWin",
+        "totalBigCatches",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CatchRecord": {
+      "title": "CatchRecord",
+      "description": "Personal big-fish or Golden Dragon trophy capture entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the player."
+        },
+        "speciesId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40,
+          "pattern": "^[a-z_]+$",
+          "description": "Captured fish species identifier."
+        },
+        "multiplier": {
+          "type": "number",
+          "description": "Captured creature multiplier (>= 20)."
+        },
+        "payout": {
+          "type": "number",
+          "description": "Birr (ETB) awarded for the catch."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of capture."
+        }
+      },
+      "required": ["uid", "speciesId", "multiplier", "payout", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII trophy leaderboard record for verified players.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the leaderboard entry owner."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Public player handle shown on the trophy board."
+        },
+        "bestPayout": {
+          "type": "number",
+          "description": "Highest single-fish payout in Birr (ETB)."
+        },
+        "bestMultiplier": {
+          "type": "number",
+          "description": "Highest species multiplier captured."
+        },
+        "totalBigCatches": {
+          "type": "number",
+          "description": "Cumulative count of trophy captures."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest trophy update."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "bestPayout",
+        "bestMultiplier",
+        "totalBigCatches",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-private player profile and preferences document."
+    },
+    "/users/{userId}/catches/{catchId}": {
+      "schema": { "$ref": "#/entities/CatchRecord" },
+      "description": "Owner-private subcollection of big-fish trophy captures."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Non-PII trophy board entries readable by verified signed-in players."
+    }
+  }
+}

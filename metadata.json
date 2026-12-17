@@ -1,0 +1,8 @@
+{
+  "name": "alpha fish game",
+  "description": "1920x1080 multiplayer online arcade fish-shooting game with adjustable hold percentage, individual player cannons, bill acceptor cashier, and interactive bonus games.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
