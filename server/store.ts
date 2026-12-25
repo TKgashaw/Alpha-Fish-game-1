@@ -9,6 +9,11 @@ import {
   type SeatCapacity,
   type TransactionRecord,
 } from '../src/shared/gameCatalog.ts';
+import {
+  syncPlayerToSupabase,
+  syncTransactionToSupabase,
+  syncRoomConfigToSupabase,
+} from './supabase.ts';
 
 interface StoredUser {
   id: string;
@@ -302,6 +307,7 @@ export class ArcadeStore {
     this.data.phoneIndex[phoneNumber] = id;
     this.data.usernameIndex[phoneNumber] = id;
     this.flushSync();
+    void syncPlayerToSupabase(newUser);
 
     const token = this.signToken({ sub: id, role: 'player' });
     return { ok: true, user: this.toPublicProfile(newUser), token };
@@ -439,6 +445,7 @@ export class ArcadeStore {
       this.data.transactions.length = 500;
     }
     this.flushSync();
+    void syncTransactionToSupabase(tx);
     return { ok: true, user: this.toPublicProfile(user), transaction: tx };
   }
 
@@ -471,6 +478,8 @@ export class ArcadeStore {
       tx.reviewNote = reviewNote.trim().slice(0, 120) || 'Transfer proof could not be verified';
     }
     this.flushSync();
+    void syncTransactionToSupabase(tx);
+    void syncPlayerToSupabase(user);
     return { ok: true, transaction: tx, userId: user.id };
   }
 
@@ -536,6 +545,8 @@ export class ArcadeStore {
       this.data.transactions.length = 500;
     }
     this.flushSync();
+    void syncTransactionToSupabase(tx);
+    void syncPlayerToSupabase(user);
     return { ok: true, user: this.toPublicProfile(user), transaction: tx };
   }
 
@@ -568,6 +579,8 @@ export class ArcadeStore {
       user.balanceBirr = (user.balanceBirr ?? 0) + tx.amountBirr;
     }
     this.flushSync();
+    void syncTransactionToSupabase(tx);
+    void syncPlayerToSupabase(user);
     return { ok: true, transaction: tx, userId: user.id };
   }
 
@@ -798,6 +811,7 @@ export class ArcadeStore {
       this.data.roomConfig.theme = 'golden_treasure';
     }
     this.flushSync();
+    void syncRoomConfigToSupabase(this.data.roomConfig);
     return this.data.roomConfig;
   }
 

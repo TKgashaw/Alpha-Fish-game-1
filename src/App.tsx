@@ -8,6 +8,7 @@ import {
   Minus,
   Plus,
   Repeat,
+  Settings,
   Sliders,
   UserCheck,
   Users,
@@ -16,7 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import type { User as FirebaseUser } from 'firebase/auth';
+import { AudioSettingsModal } from './components/AudioSettingsModal';
 import { AuthPanel } from './components/AuthPanel';
+import { BackgroundMusicPlayer } from './components/BackgroundMusicPlayer';
 import { CashierModal } from './components/CashierModal';
 import { CloudTrophiesModal } from './components/CloudTrophiesModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -47,7 +50,7 @@ import {
 } from './shared/gameCatalog';
 import { LanguageProvider, LanguageToggle, TRANSLATIONS, useLanguage } from './i18n/translations';
 import { haptics } from './utils/haptics';
-import { soundFx } from './utils/soundFx';
+import { soundFx, type AudioVolumes } from './utils/soundFx';
 
 const INITIAL_ROOM: RoomPublicState = {
   theme: 'golden_treasure',
@@ -59,6 +62,7 @@ const INITIAL_ROOM: RoomPublicState = {
 };
 
 const SESSION_TOKEN_KEY = 'gt_rt_player_token';
+const BACKGROUND_MUSIC_VIDEO_ID = 'b-GMw-YRsMY';
 
 function AppContent() {
   const { t, lang } = useLanguage();
@@ -77,7 +81,10 @@ function AppContent() {
   const [mySeatIndex, setMySeatIndex] = useState<number | null>(null);
   const [lockedFishId, setLockedFishId] = useState<string | null>(null);
   const [autoFire, setAutoFire] = useState(false);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(() => soundFx.getSettings().muted);
+  const [audioVolumes, setAudioVolumes] = useState<AudioVolumes>(() => soundFx.getSettings().volumes);
+  const [showAudioSettings, setShowAudioSettings] = useState(false);
+  const [musicStarted, setMusicStarted] = useState(false);
 
   // Separate seat selection window before entering gameplay
   const [hasEnteredArena, setHasEnteredArena] = useState(false);
@@ -664,6 +671,8 @@ function AppContent() {
   };
 
   const enterPortraitArena = useCallback(() => {
+    setMusicStarted(true);
+    soundFx.startAmbient();
     setHasEnteredArena(true);
     setShowSeatModal(false);
     tryLockPortraitOrientation();
@@ -746,6 +755,7 @@ function AppContent() {
     if (nextBet === baseBet) return;
     selectedBetRef.current = nextBet;
     setSelectedBet(nextBet);
+    soundFx.playUpgrade();
     setRoom((prev) => ({
       ...prev,
       seats: prev.seats.map((s) =>
@@ -754,6 +764,33 @@ function AppContent() {
     }));
     sendWs({ type: 'cannon:bet', betLevel: nextBet });
   };
+
+  const handleToggleMute = useCallback(() => {
+    setMuted((prev) => {
+      const next = !prev;
+      soundFx.setMuted(next);
+      return next;
+    });
+  }, []);
+
+  const handleChangeAudioVolume = useCallback((channel: keyof AudioVolumes, value: number) => {
+    if (channel === 'music' && value > 0) {
+      setMusicStarted(true);
+    }
+    soundFx.setVolumes({ [channel]: value });
+    setAudioVolumes(soundFx.getVolumes());
+  }, []);
+
+  const handleResetAudio = useCallback(() => {
+    const next = soundFx.resetSettings();
+    setMuted(next.muted);
+    setAudioVolumes(next.volumes);
+    soundFx.playClick();
+  }, []);
+
+  const handleMusicFallbackChange = useCallback((usingFallback: boolean) => {
+    soundFx.setExternalMusicActive(!usingFallback);
+  }, []);
 
   const handleToggleLockBoss = () => {
     if (lockedFishId) {
@@ -812,13 +849,19 @@ function AppContent() {
               autoPlay
               playsInline
               muted={muted}
-              onEnded={() => setShowSplash(false)}
+              onEnded={() => {
+                setMusicStarted(true);
+                soundFx.startAmbient();
+                setShowSplash(false);
+              }}
               className="w-full h-full object-cover max-h-[75dvh]"
             />
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#030e16] via-[#030e16]/85 to-transparent p-5 flex flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={() => {
+                  setMusicStarted(true);
+                  soundFx.startAmbient();
                   soundFx.playClick();
                   setShowSplash(false);
                 }}
@@ -852,6 +895,18 @@ function AppContent() {
 
           <div className="flex items-center gap-1.5 shrink-0">
             <LanguageToggle compact />
+            <button
+              type="button"
+              onClick={() => {
+                soundFx.playClick();
+                setShowAudioSettings(true);
+              }}
+              aria-label={t.audioSettingsBtn}
+              title={t.audioSettingsBtn}
+              className="rounded-lg border border-amber-500/40 bg-[#050c18] min-w-[36px] min-h-[36px] flex items-center justify-center text-amber-300 hover:border-amber-400 hover:bg-slate-900 transition-colors shrink-0"
+            >
+              <Settings className="w-4 h-4" />
+            </button>
             {user ? (
               <>
                 <span className="font-mono-tabular text-xs font-bold text-emerald-300 whitespace-nowrap">
@@ -967,14 +1022,23 @@ function AppContent() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  soundFx.muted = !muted;
-                  setMuted(!muted);
-                }}
+                onClick={handleToggleMute}
                 aria-label={muted ? t.unmuteAudio : t.muteAudio}
-                className="rounded-md border border-slate-700 bg-slate-900/90 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-300"
+                className="rounded-md border border-slate-700 bg-slate-900/90 min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-300 hover:border-slate-500 hover:text-white transition-colors"
               >
                 {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  soundFx.playClick();
+                  setShowAudioSettings(true);
+                }}
+                aria-label={t.audioSettingsBtn}
+                title={t.audioSettingsBtn}
+                className="rounded-md border border-slate-700 bg-slate-900/90 min-w-[36px] min-h-[36px] flex items-center justify-center text-amber-300 hover:border-amber-400 hover:text-amber-200 transition-colors"
+              >
+                <Settings className="w-4 h-4" />
               </button>
               <button
                 type="button"
@@ -1240,6 +1304,25 @@ function AppContent() {
           onClose={() => setShowCloudTrophies(false)}
         />
       )}
+
+      {showAudioSettings && (
+        <AudioSettingsModal
+          muted={muted}
+          volumes={audioVolumes}
+          onToggleMute={handleToggleMute}
+          onChangeVolume={handleChangeAudioVolume}
+          onReset={handleResetAudio}
+          onClose={() => setShowAudioSettings(false)}
+        />
+      )}
+
+      <BackgroundMusicPlayer
+        videoId={BACKGROUND_MUSIC_VIDEO_ID}
+        enabled={musicStarted}
+        muted={muted}
+        volume={audioVolumes.music}
+        onFallbackChange={handleMusicFallbackChange}
+      />
     </div>
   );
 }
